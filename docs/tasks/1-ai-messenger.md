@@ -1,0 +1,21 @@
+# Даалгавар 1: AI зөвлөх ба Messenger бот (агент: ai-messenger)
+
+**Зөвхөн эдгээр файл:** `src/server/ai/**`, `src/server/messenger/**`, `src/app/api/ai/**`, `src/app/api/messenger/**`, `src/domain/advisor.ts`, `tests/server/{ai,messenger}.test.ts`. Schema, `understand.ts`-д өөрчлөлт хэрэгтэй бол PM-д хэл.
+
+## A. AI зөвлөх
+- `POST /api/ai` `{thread?: string, message: string (≤1000), listing?: number}` → `application/x-ndjson`, мөр бүр `AdvisorEvent` (`src/lib/advisor.ts`). `GET /api/ai?thread=` → `AdvisorMessage[]`. `route()` ашигла.
+- Хязгаар: хүн бүрт 10 минутад 20, өдөрт 60 мессеж; сайтын нийт `AI_DAILY_LIMIT` (500) давбал дүрмийн хувилбар руу шилжинэ. Яриа `ai_threads`-д: дугаарыг мэдэж байгаа нь эзэн (таахын аргагүй дугаар), нэвтэрсэн бол `userId`-тай таарах ёстой.
+- **Claude-тай үед** (`connected.claude()`): Tool Runner, `betaZodTool`, stream. Загвар `process.env.ANTHROPIC_MODEL ?? 'claude-opus-5-6'`, `output_config: {effort: 'medium'}`, `betas: ['server-side-fallback-2026-07-01']`, `fallbacks: 'default'`, `thinking` бичихгүй, `temperature` бичихгүй, `max_iterations` 6. `stop_reason` (`refusal`, `max_tokens`)-ийг шалга. Систем заавар, хэрэгслүүд тогтмол, `cache_control`. Яриаг зөвхөн төгсгөлд нь нэмнэ, `response.content`-ийг өөрчлөхгүй хадгална.
+- Хэрэгслүүд: `search_cars` (Filters-ийн түлхүүрүүд, буцаах нь нийт тоо + ≤8 товч мөр + хоосон бол `relax`), `get_car` (нэг зарын бүх талбар, утасгүй), `show_cars` (`{title, items:[{id, note}], filters}` ≤5: сервер картыг сангаас авч `cars` үйл явдал болгоно), `price_guide` (загварын дундаж, хэдэн зар), `suggest_replies` (≤4 богино хариулт).
+- Зан: товч, 1–2 асуулт, дараа нь 3–5 машин, машин бүрт нэг өгүүлбэр шалтгаан, сөрөг талыг ч хэлнэ. Байхгүй мэдээллийг «зар дээр бичээгүй» гэнэ. Үнэ амлахгүй, тохиролцохгүй. Утас, регистр асуухгүй. Машинаас өөр сэдэв рүү орохгүй. VIP эсэхийг тооцохгүй.
+- **Claude-гүй үед:** `understandSearch` дээр тулгуурласан дүрмийн зөвлөх. Ижил үйл явдлууд. Төсөв, зориулалт, хүний тоо, хүрд, лизинг, сарын төлбөрийн аль дутууг асууна; өмнөх хариултуудыг нэгтгэж шүүнэ; шалтгааныг өгөгдлөөс гаргана («Энэ үнийн 12 машинаас гүйлт хамгийн бага нь»); олдохгүй бол `relax`. `listing` өгсөн бол тэр машины тухай асуултад зөвхөн зарын талбараас хариулна.
+- Аль ч үед карт, үнэ, тоо сангаас. Тест: дүрмийн зөвлөх 8+ яриа, хязгаар, өөр хүний яриа нээхгүй, загварын буруу дугаарыг картгүй алгасах (Claude-ийг хуурамч клиентээр).
+
+## B. Messenger бот
+- `GET/POST /api/messenger/webhook`: `hub.verify_token` шалгаж challenge-ийг цэвэр текстээр; POST дээр `X-Hub-Signature-256`-г түүхий биеэр шалгаж, 200-г шууд өгөөд `after()`-аар боловсруулна. `mid`-ээр давхардлыг таслана, `is_echo`-г алгасна.
+- Нэг `handleEvent(event, send)`: жинхэнэ Facebook ба симулятор хоёулаа үүгээр. Симулятор: `POST /api/messenger/local` (зөвхөн `isLocal`) `{psid?, text?, photos?: string[] (uploads key), payload?}` → `{psid, messages: OutMessage[]}`; `GET ?psid=` түүх. `OutMessage = {text?, buttons?: {title, url?|payload?}[], cards?: {title, subtitle, image, url}[]}` (`src/server/messenger/types.ts`, дэлгэц үүнийг ашиглана).
+- Урсгал: мэндчилгээ (бот гэдгээ хэлнэ) + «Зар нэмэх», «Машин хайх». Зар: зураг, бичвэрийг дурын дарааллаар авна → `understandAd` → дутууг НЭГ мессежээр асууна (марк/загвар, он, үнэ, зураг ≥3, утас) → хураангуй + «Зөв байна», «Засах», «Болих» → ноорог зар (`createListing({userId: null}, …, 'messenger')`) → `makeToken('claim', …, 7 хоног)`-той холбоос `/api/messenger/claim?t=`: нэвтрүүлээд зарыг эзэнд нь оноож `/zar-oruulah?id=` руу аваачна. Чатаас нийтлэхгүй. Холбоосын хамт «Chrome эсвэл Safari-аар нээгээрэй» гэж хэлнэ (Facebook доторх browser-т Google нэвтрэлт ажилладаггүй).
+- Хайлт: «Prius 41 25 саяас доош» → `understandSearch` → 5 хүртэл карт + «Бүгдийг харах». Зар оруулах, хайх хоёрыг үнэ, утас, зураг, «зарна» үгээр ялгана; тодорхойгүй бол товчоор асууна.
+- Илгээх: Graph `v27.0` `POST /{PAGE_ID}/messages`, `messaging_type: 'RESPONSE'`, `appsecret_proof`. Товч ≤3, гарчиг ≤20, текст ≤640; карт ≤10, ≤80. 24 цагийн алдаа (10/2018278)-г дахин оролдохгүй. Зургийг ирмэгц `storeRemotePhotos`-оор татна.
+- Дахин ашиглах санаа: эзний Victory Car сайтын бот (зөвхөн унших). Түлхүүр, `.env` нээхгүй.
+- Тест: гарын үсэг, давхардсан `mid`, зураг+текст холилдсон зар, дутуу асуулт, «болих», хайлт, claim холбоос хуурамч/хоёр дахь удаа.

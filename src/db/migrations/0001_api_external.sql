@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "listings_api_external_idx" ON "listings" USING btree ("user_id","external_id") WHERE source = 'api' and external_id is not null;

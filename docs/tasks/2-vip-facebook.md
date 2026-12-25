@@ -1,0 +1,28 @@
+# Даалгавар 2: VIP захиалга, төлбөр, Facebook boost (агент: facebook-vip)
+
+**Зөвхөн эдгээр файл:** `src/server/orders/**`, `src/server/payments/**`, `src/server/boost/**`, `src/app/api/{orders,qpay,boost}/**`, `src/app/vip/**`, `src/app/tolbor/**`, `src/components/vip/**`, `tests/server/{orders,boost}.test.ts`.
+
+- `createOrder(actor, listingId, planId, method)`: зар active, өөрийн, ≥5 зурагтай. Үнийг `getSetting('vipPlans')`-аас сервер талд. Төлөөгүй ижил захиалга байвал түүнийг буцаана.
+- Төлбөрийн арга: `qpay` (`connected.qpay()`), `bank` (`connected.bank()`, гүйлгээний утга = `orders.code`, админ баталгаажуулна), `test` (зөвхөн `isLocal`: «Туршилтын төлбөр төлөх» товч). Аль нь ч байхгүй бол «Төлбөр удахгүй нээгдэнэ, бидэнтэй холбогдоно уу».
+- QPay v2 (`docs/research/04`): token-ыг дахин ашиглана, `sender_invoice_no = code`, callback `/api/qpay/callback?order=…&t=гарын үсэг` → `payment/check`-ээр дүн, төлөвийг баталгаажуулна. Cron-оор асуухыг QPay хориглодог; хэрэглэгч «Төлбөр шалгах» дарахад л (хязгаартай) шалгана.
+- `markPaid(orderId, paymentId)`: transaction дотор `pending → paid` яг нэг удаа; `vipUntil = max(now, vipUntil) + days`; `boosts` мөр (`queued`, `budget = adBudget`, `landingUrl = absoluteUrl(href)`); audit, мэдэгдэл. Админ үнэгүй VIP өгч болно (`grantVip(admin, listingId, days, adBudget)`).
+- `syncBoosts()` (`src/server/boost/index.ts`, 5 минут тутам): queued мөрийг `FOR UPDATE SKIP LOCKED`-оор авч алхмаар үүсгэнэ, явж буйг зогсоох/дуусгах/тайлан шинэчлэх. Горим `FB_BOOST_MODE`: `off` | `dry_run` (анхдагч: хүсэлтүүдийг `boosts.calls`-д бичнэ, сүлжээ рүү гарахгүй) | `live` (`connected.facebookAds()` мөн байх ёстой).
+- Дараалал, талбарууд яг `docs/research/03-facebook-api.md`-ийнхээр: v27.0, `appsecret_proof`, `X-Client-Idempotent-Key`, `OUTCOME_TRAFFIC` → adset (`LINK_CLICKS`, `lifetime_budget` цент = `floor(₮ / usdRate * 100)`, MN, 18+, `publisher_platforms: ['facebook']`) → creative (link ad, `url_tags`) → ad PAUSED → зөвшөөрөгдмөгц ACTIVE. Дахин оролдох, оролдохгүй алдааны жагсаалт тэнд бий. Нэг алхам амжилттай болбол ID-г шууд хадгална: дахин ажиллахад давхар зар үүсгэхгүй.
+- Аюулгүй хаалт: сарын дээд дүн (`boost.monthlyCap`), унтраалга, зарагдсан/буулгасан зар → зогсооно, `spend` ≤ `budget`.
+- Зарын бичвэр зөвхөн зарын өгөгдлөөс: «Toyota Prius 41, 2012/2026. 23.8 сая ₮. 180,000 км, хайбрид, Баянгол.» Зээл, хүү, амлалт бичихгүй.
+- Дэлгэц: `/vip/[id]` (3 багц: үнэ, хоног, үүнээс Facebook-т хэд орох, юу болох, жишээ зар яаж харагдах; хүрэх хүний тоо амлахгүй), `/tolbor/[orderId]` (QR + банкны апп холбоос / данс / туршилт; төлөв), зарын эзэнд `BoostReport` хэсэг (өдрөөр үзэлт, холбогдолт, Facebook-ийн зарцуулалт; `statsOf`).
+- Тест: давхар callback, буруу дүн, хуурамч `t`, өөр хүний зар, үнийг клиентээс солих оролдлого, dry_run-ийн бүх алхам, сарын дээд дүн, зарагдмагц зогсох, дундаас нь унаад үргэлжлэх (`fetch`-ийг хуурамчаар).
+
+## PM-ийн шийдвэр (2026-12-24, дахин бодох хэрэггүй)
+- Файлууд: `src/server/orders/index.ts` (захиалга, төлөлт), `src/server/payments/qpay.ts` (token санах ойд, `expires_in` нь дуусах Unix цаг, 401/403 дээр нэг удаа шинэчилнэ), `src/server/boost/{index,graph,ad}.ts`: `graph.ts` дуудлага + алдааны ангилал, `ad.ts` зарын бичвэр ба 5 хүсэлтийн биеийг үүсгэдэг цэвэр функц (dry_run, live, урьдчилан харах гурвуулаа үүнийг ашиглана).
+- Төлсөн мөчид зар идэвхгүй болсон байвал (`extendVip` → null) захиалга `paid` болно, VIP/boost үүсэхгүй, эзэн ба ажилтнуудад мэдэгдэл очно.
+- `live` нь: `FB_BOOST_MODE=live` + `connected.facebookAds()` + `site.url` нь https бөгөөд localhost биш. Нэг нь дутвал `dry_run`-аар ажиллана (`off` бол юу ч хийхгүй).
+- Төсөв: цент = `floor(₮ / usdRate * 100)`; Facebook-т явах хоног = `min(days, floor(цент / 250))`, доод тал нь 1 (өдөрт $2.50-аас бага байж болохгүй).
+- Давхардлаас хамгаалах түлхүүр: `boost.id + алхам + биеийн SHA-256`-аас гаргасан UUID хэлбэр. Алхам бүрийн ID-г шууд хадгална. `adId` байгаа ч `queued` = Facebook шалгаж байна.
+- Нэг удаагийн ажиллалтад шинээр 2-оос илүү boost эхлүүлэхгүй. Дахин оролдох алдаа: сүлжээ, 5xx, 1, 2, 4, 17, 32, 613, 80000–80004: `attempts + 1`, 8 удаагаас хойш `failed`. Админ засах алдаа (190, 10, 200, 294, дэд код 1885183): мөр `queued` хэвээр, ажилтанд өдөрт нэг мэдэгдэл, тухайн ажиллалтыг зогсооно. Бусад нь `failed` + ажилтанд мэдэгдэл.
+- Эхлүүлэхийн өмнө дансыг шалгана (`account_status=1`, `currency=USD`). Шалгалт давсны дараа: ad set `{end_time, status: ACTIVE}`, campaign ACTIVE, ad ACTIVE. DISAPPROVED: `ad_review_feedback`-ийг тусад нь уншиж, эзэнд ойлгомжтой хэлнэ.
+- Явж буй boost-ыг 15 минутаас ойр ойрхон асуухгүй. `spend` ($) → ₮ `usdRate`-аар. Дууссанаас хойш 3 хоног тоог нь шинэчилсээр байна.
+- Зураг: `absoluteUrl(shareImage(photo))` → `picture`. `url_tags`: `utm_source=facebook&utm_medium=paid&utm_campaign=vip_<boostId>`. Сайт `utm_source=facebook`-ийг `listing_stats`-д `facebook` эх сурвалжаар аль хэдийн тоолдог (шалгаж баталгаажуул).
+- Мөнгөний буцаалт гараар (`refundOrder`): машин эрт зарагдвал үлдсэн Facebook-ийн дүнг хүсэлтээр буцаана (`/nuhtsul` дээр ингэж бичсэн).
+- `/vip/[id]`: VIP идэвхтэй бол дээр нь тайлан (`BoostReport`), доор нь сунгах багцууд. Идэвхгүй бол 3 багц (радио карт, дунд нь сонгогдсон), төлбөрийн арга, нэг том товч. 5-аас цөөн зурагтай бол «Зураг нэмэх» холбоос `/zar-oruulah?id=`. Facebook зар яаж харагдахыг жинхэнэ гарчиг, зургаар нь үзүүлнэ.
+- `/tolbor/[orderId]`: qpay дээр утсанд банкны товчнууд, компьютерт QR. «Төлбөр шалгах» товч (минутад 4). Туршилтын горимд «Туршилтын төлбөр төлөх», мөнгө хөдлөхгүй гэж тодорхой бичнэ. Төлөгдсөн бол юу болохыг 3 мөрөөр, `dry_run` бол «Facebook холбогдоогүй тул зар бодитоор яваагүй» гэж үнэнээр.
