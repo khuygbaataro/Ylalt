@@ -16,7 +16,7 @@ import { formatNumber, formatPrice, formatPriceRange } from '@/domain/format';
 import { BODY_GROUPS, type BodyGroup } from '@/domain/options';
 import { connected, isLocal } from '@/server/env';
 import { dealerList } from '@/server/listings/detail';
-import { guideCars, priceGuide } from '@/server/listings/market';
+import { topGuide } from '@/server/listings/market';
 import { bodyCounts, carFacets, countListings, findCards, vipCards } from '@/server/listings/search';
 
 const QUICK: [string, Partial<Filters>][] = [
@@ -33,7 +33,7 @@ export default async function Home() {
   const [total, bodies, makes, vip, fresh, dealers, guide] = await Promise.all([
     countListings({}), bodyCounts(), carFacets(), vipCards({}, 4),
     findCards(eq(listings.status, 'active'), [sql`(jsonb_array_length(${listings.photos}) = 0)`, desc(listings.publishedAt), desc(listings.id)], 8),
-    dealerList(), guideCars(20).then(async ([top]) => (top ? { car: top, ...(await priceGuide(top)) } : null)),
+    dealerList(), topGuide(),
   ]);
   const types = BODY_GROUPS.filter((g) => bodies[g.value] > 0).sort((a, b) => bodies[b.value] - bodies[a.value]);
   const models = makes.flatMap((m) => m.models).sort((a, b) => b.count - a.count).slice(0, 12);

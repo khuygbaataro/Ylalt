@@ -1,9 +1,10 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
-  dealers, importRuns, importSources, listings, priceHistory, type Dealer, type ImportKind, type ImportNote,
+  dealers, importRuns, importSources, listings, priceHistory, settings, type Dealer, type ImportKind, type ImportNote,
   type ImportRun, type ImportSource, type Listing, type NewListing, type Photo,
 } from '@/db/schema';
 import type { ListingInput } from '@/domain/listing-input';
@@ -56,9 +57,8 @@ export async function runImport(source: ImportSource): Promise<ImportRun> {
   await db.update(importSources).set({ lastRunAt: new Date() }).where(eq(importSources.id, source.id));
   const [run] = await db.insert(importRuns).values({ sourceId: source.id }).returning();
   const finish = async (values: Partial<ImportRun>) => {
-    const notes = values.notes?.map((n) => ({ externalId: cleanText(n.externalId, 100), name: cleanText(n.name, 100), note: cleanText(n.note, 500) }));
     const [row] = await db
-      .update(importRuns).set({ ...values, ...(notes && { notes }), finishedAt: new Date() }).where(eq(importRuns.id, run.id)).returning();
+      .update(importRuns).set({ ...values, ...(values.notes && { notes: tidy(values.notes) }), finishedAt: new Date() }).where(eq(importRuns.id, run.id)).returning();
     return row;
   };
   try {
@@ -72,15 +72,41 @@ export async function runImport(source: ImportSource): Promise<ImportRun> {
 
 type Counts = Pick<ImportRun, 'seen' | 'created' | 'updated' | 'sold' | 'removed' | 'skipped' | 'notes'>;
 
+const tidy = (notes: ImportNote[]): ImportNote[] =>
+  notes.map((n) => ({ externalId: cleanText(n.externalId, 100), name: cleanText(n.name, 100), note: cleanText(n.note, 500) }));
+
+/** Тулгахад юу ч өөрчлөгдөөгүй үеийн ул мөр, дүн. */
+type Calm = { site: string; ours: string; out: Counts };
+
+/**
+ * Эх сайт, манай зарууд хоёрын ул мөр. Хоёул хэвээрээ бол бүх зарыг сангаас татаж тулгахгүй: 15 минут тутам
+ * уншвал сангийн сарын дамжуулах эрх үүнд явна. Огноо орсон тул өдөрт нэг удаа ямар ч байсан тулгана.
+ */
+async function traceOf(source: ImportSource, items: ImportItem[], notes: ImportNote[], dealer: Dealer | null): Promise<Omit<Calm, 'out'>> {
+  const [{ ours }] = await db
+    .select({ ours: sql<string>`coalesce(sum(extract(epoch from ${listings.updatedAt})), 0)::text` })
+    .from(listings).where(eq(listings.importSourceId, source.id));
+  // Зарагдсан цагийг төлөв солигдоход л хэрэглэдэг, эх сайт түүнийг байнга шинэчилж болно.
+  const site = JSON.stringify([new Date().toDateString(), dealer, notes, items], (key, value) => (key === 'soldAt' ? undefined : value));
+  return { site: createHash('sha256').update(site).digest('base64url'), ours };
+}
+
 async function apply(source: ImportSource, items: ImportItem[], notes: ImportNote[]): Promise<Counts> {
   // Эх сайт түр эвдэрч хоосон хариу өгвөл бүх зарыг буулгаж болохгүй.
   if (!items.length) throw new Error('Эх сайт хоосон жагсаалт буцаасан тул юу ч өөрчилсөнгүй.');
   const dealer = source.dealerId
     ? (await db.select().from(dealers).where(eq(dealers.id, source.dealerId)))[0] ?? null
     : null;
+  const key = `import:${source.id}`;
+  const trace = await traceOf(source, items, notes, dealer);
+  const [last] = await db.select().from(settings).where(eq(settings.key, key));
+  const calm = last?.value as Calm | undefined;
+  if (calm?.site === trace.site && calm.ours === trace.ours) return calm.out;
+
   const saved = await db.select().from(listings).where(eq(listings.importSourceId, source.id));
   const known = new Map(saved.map((l) => [l.externalId, l]));
   const out: Counts = { seen: items.length, created: 0, updated: 0, sold: 0, removed: 0, skipped: 0, notes };
+  let again = items.some((i) => i.waiting);
 
   const done = new Set<string>();
   const one = async (item: ImportItem): Promise<void> => {
@@ -113,6 +139,7 @@ async function apply(source: ImportSource, items: ImportItem[], notes: ImportNot
       logError(`import ${source.id} ${item.externalId}`, e);
       note('Хадгалж чадсангүй. Мэдээллийг нь шалгана уу.');
       out.skipped++;
+      again = true;
     });
   }
 
@@ -126,6 +153,10 @@ async function apply(source: ImportSource, items: ImportItem[], notes: ImportNot
     out.removed = gone.length;
   }
   if (out.created || out.updated || out.sold || out.removed) await refreshMarket();
+  else if (!again) {
+    const value: Calm = { ...trace, out: { ...out, notes: tidy(notes) } };
+    await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+  }
   return out;
 }
 
@@ -160,11 +191,11 @@ async function insert(source: ImportSource, dealer: Dealer | null, item: ImportI
   await emitListing('listing.created', row.id);
 }
 
-/** Зөвхөн үнэхээр өөрчлөгдсөн багана. Өөрчлөлтгүй бол null. */
 /** jsonb талбарын нэрсийн дарааллыг сольж хадгалдаг тул бичвэрээр нь биш, утгаар нь тулгана. */
 const same = (a: unknown, b: unknown): boolean =>
   isDeepStrictEqual(JSON.parse(JSON.stringify(a ?? null)), JSON.parse(JSON.stringify(b ?? null)));
 
+/** Зөвхөн үнэхээр өөрчлөгдсөн багана. Өөрчлөлтгүй бол null. */
 function changes(old: Listing, item: ImportItem, dealer: Dealer | null): Partial<NewListing> | null {
   const next = columnsOf(item, dealer);
   const out: Partial<NewListing> = {};

@@ -26,7 +26,7 @@ function ipOf(h: Head): string {
 /** Нэг сүлжээний тэмдэг. Өдөр бүр солигдоно, буцааж тайлах боломжгүй. */
 export const markOf = (h: Head): string => sign('visitor', `${today()}|${ipOf(h)}`).slice(0, 16);
 
-/** Нэг зочны тэмдэг: гар утасны сүлжээний олон хүн нэг IP-тэй тул browser-ээр нь ялгана. Үзэлт тоолоход л ашиглана. */
+/** Нэг зочны тэмдэг: гар утасны сүлжээний олон хүн нэг IP-тэй тул browser-ээр нь ялгана. Хүнийг үүгээр, роботыг сүлжээгээр нь хязгаарлана. */
 export const visitorOf = (h: Head): string => sign('visitor', `${markOf(h)}|${h.get('user-agent') ?? ''}`).slice(0, 16);
 
 export const MARK_HEADER = 'x-client-mark';

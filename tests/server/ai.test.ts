@@ -1,8 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDb, db, useMemoryDb } from '@/db';
-import { aiThreads, listings } from '@/db/schema';
+import { aiThreads, listings, usageLimits } from '@/db/schema';
 import { gather, hidePrivate, topicOf } from '@/domain/advisor';
 import { emptyFilters } from '@/domain/filters';
 import type { ListingInput } from '@/domain/listing-input';
@@ -10,6 +10,7 @@ import type { AdvisorEvent } from '@/lib/advisor';
 import { answer, prepare, readThread } from '@/server/ai';
 import { adviseByClaude } from '@/server/ai/claude';
 import { candidates, foundByIds } from '@/server/ai/shared';
+import { hit } from '@/server/limits';
 import { createListing, publishListing } from '@/server/listings/service';
 import { car, makePhotos, makeUser } from './helpers';
 
@@ -32,8 +33,8 @@ beforeAll(async () => {
 });
 afterAll(closeDb);
 
-async function say(message: string, o: { thread?: string; listing?: number; userId?: string | null; who?: string } = {}) {
-  const turn = await prepare({ message, userId: null, who: `w${++n}`, ...o });
+async function say(message: string, o: { thread?: string; listing?: number; userId?: string | null; who?: string; network?: string } = {}) {
+  const turn = await prepare({ message, userId: null, who: `w${++n}`, network: 'ger', ...o });
   const events: AdvisorEvent[] = [];
   await answer(turn, (e) => events.push(e));
   const text = events.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('');
@@ -160,9 +161,22 @@ describe('яриа, хязгаар, нууцлал', () => {
     expect(await readThread('\0', null)).toHaveLength(0);
     expect((await say('Сайн уу', { thread, userId: b.id })).thread).not.toBe(thread);
   });
-  it('10 минутад 20 асуулт', async () => {
-    for (let i = 0; i < 20; i++) await prepare({ message: 'x', userId: null, who: 'busy' });
-    await expect(prepare({ message: 'x', userId: null, who: 'busy' })).rejects.toMatchObject({ status: 429 });
+  it('нэг хүн 10 минутад 20 асуулт асууна, нэг сүлжээний бусад хүн үүнээс болж хаагдахгүй', async () => {
+    const ask = (who: string, network = 'mobicom') => prepare({ message: 'x', userId: null, who, network });
+    for (let i = 0; i < 20; i++) await ask('busy');
+    await expect(ask('busy')).rejects.toMatchObject({ status: 429 });
+    await expect(ask('other')).resolves.toMatchObject({ isNew: true });
+    // Browser-ээ солиод байгаа робот.
+    await db.insert(usageLimits).values({ key: 'ai:net:robot', count: 600, resetAt: new Date(Date.now() + 60_000) });
+    await expect(ask('shine', 'robot')).rejects.toMatchObject({ status: 429 });
+  });
+  it('нэг сүлжээ сайтын өдрийн эрхийг ганцаараа дуусгахгүй: хэтэрвэл дүрмээр хариулна', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'turshilt');
+    vi.stubEnv('AI_DAILY_LIMIT', '4');
+    await hit('ai:net-day:unitel', 1, 60);
+    expect((await say('Сайн уу', { network: 'unitel' })).text).toContain('Төсөв');
+    vi.unstubAllEnvs();
+    expect(await db.select().from(usageLimits).where(eq(usageLimits.key, 'ai:site'))).toEqual([]);
   });
   it('зогссон зарын картыг дараа нь нээхэд идэвхгүй гэж харуулна', async () => {
     const { thread } = await say('Lexus RX');

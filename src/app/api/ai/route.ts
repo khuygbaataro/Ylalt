@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AdvisorEvent } from '@/lib/advisor';
 import { answer, prepare, readThread } from '@/server/ai';
-import { markOf } from '@/server/client';
+import { markOf, visitorOf } from '@/server/client';
 import { readJson, route } from '@/server/http';
 import { logError } from '@/server/log';
 import { getUser } from '@/server/session';
@@ -16,7 +16,7 @@ export const GET = route(async (req) => {
 export const POST = route(async (req) => {
   const body = await readJson(req, Body, 20_000);
   const u = await getUser();
-  const turn = await prepare({ ...body, userId: u?.id ?? null, who: u?.id ?? markOf(req.headers), signal: req.signal });
+  const turn = await prepare({ ...body, userId: u?.id ?? null, who: u?.id ?? visitorOf(req.headers), network: markOf(req.headers), signal: req.signal });
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {

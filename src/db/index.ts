@@ -113,16 +113,21 @@ async function liveClient(pool: pg.Pool): Promise<pg.PoolClient> {
 
 /**
  * Drizzle-ийн migrate()-тэй ижил хүснэгт, ижил дараалал. Ялгаа нь: Vercel дээр хэдэн сервер зэрэг асдаг тул
- * эхнийх нь дуустал бусад нь хүлээнэ, бүгд нэг transaction тул тал дутуу үлдэхгүй.
+ * эхнийх нь дуустал бусад нь хүлээнэ, бүгд нэг transaction тул тал дутуу үлдэхгүй. Хийх зүйлгүй бол хэнийг ч хүлээхгүй.
  */
 async function migratePostgres(db: Db): Promise<void> {
   const files = readMigrationFiles({ migrationsFolder: MIGRATIONS });
   await db.transaction(async (tx) => {
+    const left = async () => {
+      const { rows: [last] } = await tx.execute<{ at: number | null }>(sql`select max(created_at) as at from drizzle.__drizzle_migrations`);
+      return files.filter((f) => f.folderMillis > (last.at ?? 0));
+    };
+    const { rows: [old] } = await tx.execute<{ ok: boolean }>(sql`select to_regclass('drizzle.__drizzle_migrations') is not null as ok`);
+    if (old.ok && !(await left()).length) return;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('ylalt migrations'))`);
     await tx.execute(sql.raw(`create schema if not exists drizzle;
       create table if not exists drizzle.__drizzle_migrations (id serial primary key, hash text not null, created_at bigint)`));
-    const { rows: [last] } = await tx.execute<{ at: number | null }>(sql`select max(created_at) as at from drizzle.__drizzle_migrations`);
-    for (const file of files.filter((f) => f.folderMillis > (last.at ?? 0))) {
+    for (const file of await left()) {
       await tx.execute(sql.raw(file.sql.join('\n')));
       await tx.execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at) values (${file.hash}, ${file.folderMillis})`);
     }

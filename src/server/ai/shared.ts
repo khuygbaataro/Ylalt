@@ -5,16 +5,21 @@ import { dealers, type Listing, listings } from '@/db/schema';
 import { type Filters, filtersToParams, parseFilters, searchHref } from '@/domain/filters';
 import type { AdvisorCars, AdvisorMessage } from '@/lib/advisor';
 import { isId, type Card } from '@/lib/listing';
-import { toCard } from '../listings/card';
+import { cardColumns, cardDealer, toCard } from '../listings/card';
 import { cardsByIds, countListings, listingWhere, orderOf } from '../listings/search';
 
 /** Сангийн хэлбэр: картыг биш, дугаарыг нь хадгална. Нээх бүрд үнэ, төлөв шинээрээ гарна. */
 export type StoredCars = { title: string; items: { id: number; note: string }[]; query: string };
 export type Stored = { role: 'user' | 'assistant'; text: string; cars?: StoredCars[]; replies?: string[]; ask?: 'budget' | 'use' };
-export type Found = { l: Listing; card: Card };
+/** Картаас гадна зөвлөгөөнд хэрэгтэй багана. Нэг асуултад 300 хүртэл зар уншдаг тул бусдыг нь сангаас авахгүй. */
+const columns = {
+  ...cardColumns, make: listings.make, model: listings.model, body: listings.body, seats: listings.seats,
+  features: listings.features, plateRegion: listings.plateRegion, barter: listings.barter,
+};
+export type Found = { l: Pick<Listing, Exclude<keyof typeof columns, 'photoCount'>>; card: Card };
 
 async function load(where: SQL | undefined, order: SQL[], limit: number): Promise<Found[]> {
-  const rows = await db.select({ l: listings, d: dealers }).from(listings).leftJoin(dealers, eq(dealers.id, listings.dealerId))
+  const rows = await db.select({ l: columns, d: cardDealer }).from(listings).leftJoin(dealers, eq(dealers.id, listings.dealerId))
     .where(where).orderBy(...order).limit(limit);
   return rows.map(({ l, d }) => ({ l, card: toCard(l, d) }));
 }

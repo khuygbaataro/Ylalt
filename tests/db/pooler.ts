@@ -16,7 +16,7 @@ export async function pooler(lite: PGlite) {
   await lite.waitReady;
   const sockets = new Set<Socket>();
   const state = {
-    port: 0, startup: {} as Record<string, string>, overlaps: 0, most: 0,
+    port: 0, startup: {} as Record<string, string>, overlaps: 0, most: 0, asked: '',
     /** Нэвтрэлтийг буцаах шалтгаан: [Postgres-ийн код, бичвэр]. */
     refuse: null as [string, string] | null,
     drop: () => sockets.forEach((s) => s.destroy()),
@@ -68,6 +68,7 @@ export async function pooler(lite: PGlite) {
         if (one[0] === 0x58) { socket.end(); return; } // Terminate
         if (asking) state.overlaps++;
         parts.push(one);
+        state.asked += one.toString('latin1');
         if (!'QS'.includes(String.fromCharCode(one[0]))) continue;
         asking = true;
         void answer(Buffer.concat(parts));

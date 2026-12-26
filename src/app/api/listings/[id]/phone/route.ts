@@ -15,7 +15,7 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
   const visitor = visitorOf(req.headers);
   await limit(`phone:${visitor}`, 40, 3600);
   // Browser-ээ солиод үргэлжлүүлэх роботыг сүлжээгээр нь барина. Гар утасны сүлжээний олон хүн нэг IP-тэй тул уужим.
-  await limit(`phone-day:${markOf(req.headers)}`, 400, 86_400);
+  await limit(`phone-day:${markOf(req.headers)}`, 2000, 86_400);
   const found = await getDetail(Number((await params).id) || 0);
   if (!found || found.listing.status !== 'active') throw notFound('Энэ зар идэвхгүй болсон байна.');
   const phones = found.listing.phone ? [found.listing.phone] : (found.dealer?.phones ?? []);

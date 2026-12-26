@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"],
+  "regions": ["dub1"],
   "schedules": {
     "davtan-ajil": { "schedule": "*/15 * * * *", "path": "/api/cron", "requestMethod": "GET" }
   }

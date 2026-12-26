@@ -37,6 +37,9 @@ export function Gallery({ photos, title }: { photos: string[]; title: string }) 
   );
 }
 
+/** Утсанд 1600 биш, 960 цэгийн зураг хангалттай тод: хоёр дахин бага дата зарцуулна. Томоор үзэхэд 1600-г нь авна. */
+const SIZES = '(min-width: 1024px) 52rem, (min-width: 640px) 100vw, 66vw';
+
 function Track({ photos, title, at, onAt, onOpen, full }: {
   photos: string[]; title: string; at: number; onAt: (i: number) => void; onOpen?: () => void; full?: boolean;
 }) {
@@ -71,7 +74,7 @@ function Track({ photos, title, at, onAt, onOpen, full }: {
           <li key={src} className={`w-full shrink-0 snap-center ${full ? 'h-dvh' : 'aspect-4/3 lg:aspect-3/2'}`}>
             {full
               ? <Photo src={src} alt={`${title}, ${i + 1}-р зураг`} sizes="100vw" eager={i === at} className="size-full object-contain" />
-              : <button type="button" onClick={onOpen} aria-label={`${i + 1}-р зургийг томоор үзэх`} className="block size-full cursor-zoom-in"><Photo src={src} alt={`${title}, ${i + 1}-р зураг`} sizes="(min-width: 1024px) 52rem, 100vw" eager={i === 0} className="size-full object-contain" /></button>}
+              : <button type="button" onClick={onOpen} aria-label={`${i + 1}-р зургийг томоор үзэх`} className="block size-full cursor-zoom-in"><Photo src={src} alt={`${title}, ${i + 1}-р зураг`} sizes={SIZES} eager={i === 0} className="size-full object-contain" /></button>}
           </li>
         ))}
       </ul>

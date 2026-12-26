@@ -123,3 +123,14 @@ export async function guideCars(min = 8): Promise<GuideCar[]> {
     .having(sql`count(*) >= ${min}`)
     .orderBy(sql`count(*) desc`);
 }
+
+let top: { guide: Guide & { car: GuideCar }; until: number } | undefined;
+
+/** Хамгийн олон зартай загварын үнэ, нүүр хуудсанд. Олон зуун үнээс боддог тул хариуг нь 10 минут санана. */
+export async function topGuide(): Promise<(Guide & { car: GuideCar }) | null> {
+  if (top && Date.now() < top.until) return top.guide;
+  const [car] = await guideCars(20);
+  if (!car) return null;
+  top = { guide: { car, ...(await priceGuide(car)) }, until: Date.now() + 10 * 60_000 };
+  return top.guide;
+}

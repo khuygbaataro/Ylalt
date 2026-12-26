@@ -7,8 +7,9 @@ vi.hoisted(() => {
 });
 
 import { POST } from '@/app/api/auth/[...all]/route';
+import { GET as count } from '@/app/api/count/route';
 import { closeDb, db, useMemoryDb } from '@/db';
-import { messengerThreads, rateLimit, session, user } from '@/db/schema';
+import { messengerThreads, rateLimit, session, usageLimits, user } from '@/db/schema';
 import { hideIp, MARK_HEADER, markOf, visitorOf } from '@/server/client';
 import { readBytes, readForm, route } from '@/server/http';
 import { runJobs } from '@/server/jobs';
@@ -48,6 +49,13 @@ describe('зочны тэмдэг', () => {
     expect(visitorOf(from('203.0.113.7', { 'user-agent': 'A' }))).not.toBe(visitorOf(from('203.0.113.7', { 'user-agent': 'B' })));
     const hidden = hideIp(new Request('http://localhost:3000/', { headers: from('203.0.113.7') })).headers.get(MARK_HEADER)!;
     expect(hidden).toMatch(/^([0-9a-f]{4}:){4}:1$/);
+  });
+
+  it('нэг сүлжээний хүн нөгөөгийнхөө хязгаарт хаагдахгүй', async () => {
+    const [a, b] = ['A', 'B'].map((phone) => from('203.0.113.7', { 'user-agent': phone }));
+    await db.insert(usageLimits).values({ key: `count:${visitorOf(a)}`, count: 1000, resetAt: new Date(Date.now() + 60_000) });
+    const ask = async (headers: Headers) => (await count(new Request('http://localhost:3000/api/count', { headers }), undefined)).status;
+    expect([await ask(a), await ask(b)]).toEqual([429, 200]);
   });
 });
 

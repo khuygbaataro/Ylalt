@@ -42,6 +42,17 @@ describe('хаяг', () => {
 });
 
 describe('Supabase шиг сан', () => {
+  it('хүснэгтээ нэг л удаа үүсгэнэ, дараа нь ассан сервер бусдыгаа хүлээхгүй', async () => {
+    const saved = () => lite.query('select * from drizzle.__drizzle_migrations order by id').then((r) => r.rows);
+    const before = await saved();
+    expect(new Set(before.map((r) => (r as { hash: string }).hash)).size).toBe(before.length);
+    server.asked = '';
+    await migrate();
+    expect(server.asked).toContain('__drizzle_migrations');
+    expect(server.asked).not.toContain('pg_advisory');
+    expect(await saved()).toEqual(before);
+  });
+
   it('интернэтээс уншдаг хаягт хүснэгт бүр хаалттай, сервер өөрөө хэвийн ажиллана', async () => {
     await db.insert(user).values(person('huvi'));
     const { rows: [{ all, open }] } = await lite.query<{ all: number; open: number }>(`select count(*)::int as all, count(*) filter (where not relrowsecurity)::int as open

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { closeDb, db, useMemoryDb } from '@/db';
 import { dealers, importSources, listings, priceHistory, type ImportSource } from '@/db/schema';
@@ -41,12 +41,39 @@ it('381 машиныг алдаагүй оруулж, дахин ажиллах�
   expect(again).toMatchObject({ status: 'ok', created: 0, updated: 0, sold: 0, removed: 0, skipped: 381 });
 });
 
+/** Өөрчлөгдсөн цагийг нь хөндөхгүйгээр эвдэнэ: зөвхөн бүх мөрийг дахин тулгасан импорт үүнийг олж засна. */
+const spoil = (id: string) => db.update(listings).set({ price: 1_000_000, updatedAt: sql`${listings.updatedAt}` }).where(eq(listings.externalId, id));
+
+it('хоёр тал хэвээрээ бол заруудыг сангаас татаж тулгахгүй. Өөрчлөгдмөгц, мөн өдөрт нэг удаа тулгана', async () => {
+  const a = vehicles.findLast((v) => v.status === 'available')!;
+  const before = await runImport(source);
+  await spoil(a._id);
+  expect(await runImport(source)).toMatchObject({ status: 'ok', seen: 381, updated: 0, skipped: 381, notes: before.notes });
+  expect((await find(a._id)).price).toBe(1_000_000);
+
+  // Манай талд зар өөрчлөгдвөл дараагийн удаа шууд засна.
+  await db.update(listings).set({ description: 'Өөр бичвэр' }).where(eq(listings.externalId, a._id));
+  expect(await runImport(source)).toMatchObject({ updated: 1 });
+  expect((await find(a._id)).price).toBe(a.price);
+
+  await runImport(source);
+  await spoil(a._id);
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 86_400_000 });
+  expect(await runImport(source)).toMatchObject({ updated: 1 });
+  vi.useRealTimers();
+  expect((await find(a._id)).price).toBe(a.price);
+});
+
 it('карт, үнийн харьцуулалт зөв гарна', async () => {
   const r = await searchListings({ ...emptyFilters(), cars: ['toyota.prius.41'], sort: 'price_asc' });
   expect(r.total).toBeGreaterThan(15);
   expect(r.cards[0].seller).toMatchObject({ kind: 'dealer', slug: 'victory-car' });
   expect(r.cards[0].monthly!.amount).toBeGreaterThan(300_000);
   expect(r.cards[0].photos[0]).toMatch(/^https:\/\/res\.cloudinary\.com\/dp48vqug2\/image\/upload\/v\d+\//);
+  // Жагсаалтад нүүр зургийг нь л дамжуулна, тоо нь бүтнээрээ.
+  const [whole] = await db.select().from(listings).where(eq(listings.id, r.cards[0].id));
+  expect(r.cards[0]).toMatchObject({ photos: [whole.photos[0].src], photoCount: whole.photos.length });
+  expect(whole.photos.length).toBeGreaterThan(1);
   const v = await valueCar({ make: 'toyota', model: 'prius', seriesKey: '41', year: 2012, mileage: 180_000, price: 23_800_000 });
   expect(v!.median).toBeGreaterThan(21_000_000);
   expect(v!.median).toBeLessThan(26_000_000);
@@ -154,5 +181,9 @@ it('хадгалагдахгүй ганц мөр бусад машиныг зо�
   expect(run).toMatchObject({ status: 'ok', created: 1 });
   expect(await find(next._id)).toMatchObject({ status: 'active' });
   expect(run.notes.map((n) => n.note).join(' ')).toMatch(/Хадгалж чадсангүй/);
+  // Хадгалагдаагүй машин байхад «өөрчлөлтгүй» гэж тооцохгүй, дараагийн удаа бүгдийг дахин оролдоно.
+  await runImport(source);
+  await spoil(next._id);
+  expect(await runImport(source)).toMatchObject({ updated: 1 });
   vi.restoreAllMocks();
 });

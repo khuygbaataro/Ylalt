@@ -36,6 +36,18 @@ test('удаан сүлжээнд давхар дарахад нэг л ноор
   expect(problems).toEqual([]);
 });
 
+test('хадгалсан машиныг уншиж чадаагүй бол хоосон гэж хэлэхгүй, дахин оролдуулна', async ({ page }) => {
+  await open(page, '/mashin');
+  await page.getByRole('main').getByRole('button', { name: 'Хадгалах', exact: true }).first().click();
+  await page.route('**/api/cards*', (route) => route.fulfill({ status: 429, json: { message: 'Олон удаа хүсэлт илгээлээ.' } }));
+  await open(page, '/hadgalsan');
+  await expect(page.getByText('Олон удаа хүсэлт илгээлээ.')).toBeVisible();
+  await expect(page.getByText('зүрхийг дарахад энд хадгалагдана')).toHaveCount(0);
+  await page.unrouteAll();
+  await page.getByRole('button', { name: 'Дахин оролдох' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Харьцуулах' })).toHaveCount(1);
+});
+
 test('сүлжээ тасрахад монголоор хэлж, хуудас унахгүй', async ({ page, baseURL }) => {
   test.setTimeout(120_000);
   await freshUser(page, baseURL!);

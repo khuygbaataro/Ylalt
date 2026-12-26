@@ -9,7 +9,7 @@ import { activeChips, sameKind, splitCarKey, type Filters } from '@/domain/filte
 import { isDistrict } from '@/domain/places';
 import { looseText } from '@/domain/text';
 import { isId, type Card } from '@/lib/listing';
-import { toCard } from './card';
+import { cardColumns, cardDealer, toCard } from './card';
 
 export const PAGE_SIZE = 24;
 
@@ -89,20 +89,18 @@ export function orderOf(sort: Filters['sort']): SQL[] {
   }
 }
 
-const withDealer = { name: dealers.name, slug: dealers.slug, loan: dealers.loan };
-
 export async function findCards(
   where: SQL | undefined, order: SQL[], limit: number, offset = 0,
 ): Promise<Card[]> {
   const rows = await db
-    .select({ listing: listings, dealer: withDealer })
+    .select({ car: cardColumns, dealer: cardDealer })
     .from(listings)
     .leftJoin(dealers, eq(dealers.id, listings.dealerId))
     .where(where)
     .orderBy(...order)
     .limit(limit)
     .offset(offset);
-  return rows.map((r) => toCard(r.listing, r.dealer));
+  return rows.map((r) => toCard(r.car, r.dealer));
 }
 
 export async function countListings(f: Partial<Filters>): Promise<number> {

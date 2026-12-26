@@ -8,7 +8,7 @@ import './globals.css';
 const OWNER: Record<string, { title: string; text: string }> = {
   NO_DATABASE: {
     title: 'Сайтыг бэлтгэж байна',
-    text: 'Сайтын эзэнд: өгөгдлийн сан холбоогүй байна. Vercel дээр төслөө нээж, «Storage» хэсэгт Supabase сан үүсгээд холбоно. Байршлыг нь Singapore гэж сонгоно. Дараа нь «Deployments» хэсгийн хамгийн дээд мөрийн гурван цэг дээр дарж «Redeploy» сонгоно.',
+    text: 'Сайтын эзэнд: өгөгдлийн сан холбоогүй байна. Vercel дээр төслөө нээж, «Storage» хэсэгт Supabase сан үүсгээд холбоно. Байршлыг нь Dublin, Ireland гэж сонгоно. Дараа нь «Deployments» хэсгийн хамгийн дээд мөрийн гурван цэг дээр дарж «Redeploy» сонгоно.',
   },
   WRONG_DATABASE: {
     title: 'Сайт түр нээгдэхгүй байна',
