@@ -11,4 +11,5 @@ export function Prose({ title, intro, children }: { title: string; intro?: React
   );
 }
 
-export const Draft = () => <p className="rounded-box border-2 border-dashed border-line p-3 text-[.9375rem] text-muted">Ноорог. Компанийн нэр, регистр, хаягаа нэмж, хуульчаар шалгуулсны дараа нийтэд гаргана.</p>;
+/** Холбоо барих имэйл бичтэл харагдана. Зочинд зориулсан үг: эзний хийх ажил нь docs/holboh.md-д. */
+export const Draft = () => <p className="rounded-box border border-line bg-gravel p-3 text-[.9375rem] text-muted">Энэ бол эхний хувилбар. Компанийн нэр, холбоо барих хаягийг нэмж шинэчилнэ.</p>;

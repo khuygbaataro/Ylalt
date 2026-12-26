@@ -22,6 +22,9 @@ export const site = {
   locale: 'mn-MN',
 } as const;
 
+/** Утас, имэйлгүй үед «бидэнтэй холбогдоно уу» гэж бичихгүй: хүн хаашаа ч хандаж чадахгүй. */
+export const hasContact = !!(site.supportPhone || site.supportEmail);
+
 /** Сайтаас чат руу: ботыг шууд «Зар нэмэх» эсвэл «Машин хайх»-аар эхлүүлнэ. */
 export const messengerLink = (start: 'zar' | 'haih' = 'zar'): string | null =>
   site.messengerPage ? `https://m.me/${encodeURIComponent(site.messengerPage)}?ref=${start}` : null;

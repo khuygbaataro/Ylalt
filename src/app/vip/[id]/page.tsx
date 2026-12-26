@@ -7,7 +7,7 @@ import { Tag, VipSign } from '@/components/ui/signs';
 import { AdPreview } from '@/components/vip/ad-preview';
 import { BoostReport } from '@/components/vip/boost-report';
 import { VipPlans } from '@/components/vip/plans';
-import { site } from '@/config/site';
+import { hasContact, site } from '@/config/site';
 import { formatDate, formatPhone, formatPrice } from '@/domain/format';
 import { adText, budgetOf } from '@/server/boost/ad';
 import { adsOpen, boostMode } from '@/server/boost';
@@ -74,7 +74,7 @@ export default async function VipPage({ params }: { params: Promise<{ id: string
             }))} />
             {!methods.length && (
               <p className="rounded-box border border-line bg-plate p-4">
-                Төлбөр удахгүй нээгдэнэ, бидэнтэй холбогдоно уу.
+                Төлбөр хараахан нээгдээгүй. {hasContact ? 'VIP болгох бол бидэнтэй холбогдоно уу.' : 'Нээгдмэгц эндээс төлөөд VIP болгоно.'}
                 {site.supportPhone && <> <a href={`tel:${site.supportPhone}`} className="link">{formatPhone(site.supportPhone)}</a></>}
                 {site.supportEmail && <> <a href={`mailto:${site.supportEmail}`} className="link">{site.supportEmail}</a></>}
               </p>

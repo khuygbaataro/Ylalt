@@ -18,6 +18,7 @@ const LINKS = [
   { key: 'facebookAds', label: 'Facebook зар', need: 'FB_ADS_ACCESS_TOKEN, FB_AD_ACCOUNT_ID, FB_PAGE_ID' },
   { key: 'supabase', label: 'Supabase зураг', need: 'SUPABASE_URL, SUPABASE_SECRET_KEY' },
   { key: 'cloudinary', label: 'Cloudinary зураг', need: 'CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET' },
+  { key: 'contact', label: 'Сайт дээр харагдах утас, имэйл', need: 'NEXT_PUBLIC_SUPPORT_PHONE, NEXT_PUBLIC_SUPPORT_EMAIL' },
 ] as const;
 
 export default async function SettingsPage() {
@@ -70,9 +71,10 @@ export default async function SettingsPage() {
             <ul className="divide-y divide-line">
               {LINKS.map((l) => {
                 const on = connected[l.key]();
+                const [yes, no] = l.key === 'contact' ? ['Бичсэн', 'Бичээгүй'] : ['Холбогдсон', 'Холбогдоогүй'];
                 return (
                   <li key={l.key} className="py-2.5 first:pt-0 last:pb-0">
-                    <p className="flex flex-wrap items-center justify-between gap-2"><b>{l.label}</b><Tag tone={on ? 'good' : 'plain'}>{on ? 'Холбогдсон' : 'Холбогдоогүй'}</Tag></p>
+                    <p className="flex flex-wrap items-center justify-between gap-2"><b>{l.label}</b><Tag tone={on ? 'good' : 'plain'}>{on ? yes : no}</Tag></p>
                     {!on && <p className="text-[.9375rem] break-all text-muted">Хэрэгтэй: {l.need}</p>}
                     {on && l.key === 'messenger' && (
                       <div className="mt-2">

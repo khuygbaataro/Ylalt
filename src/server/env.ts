@@ -2,7 +2,7 @@ import 'server-only';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { site } from '@/config/site';
+import { hasContact, site } from '@/config/site';
 
 /** Орчны тохиргоо. Түлхүүр байхгүй хэсэг нь унахгүй: туршилтын горимоор ажиллана. */
 
@@ -24,6 +24,7 @@ export const connected = {
   /** Зургийн файлын сан. Өгөгдлийн сан нь тусдаа: src/db/index.ts. */
   supabase: () => has('SUPABASE_URL', 'SUPABASE_SECRET_KEY'),
   cloudinary: () => has('CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'),
+  contact: () => hasContact,
 };
 
 /** Зөвхөн өөрийн компьютер дээр: туршилтын төлбөр мэт жинхэнэ биш зүйлс. */
