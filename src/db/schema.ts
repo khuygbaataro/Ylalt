@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex,
+  bigint, boolean, check, customType, date, index, integer, jsonb, pgTable as openTable, primaryKey, text, timestamp, uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import {
   BODIES, COLORS, DRIVES, FUELS, GEARBOXES, PLATE_REGIONS, PLATE_STATUSES, REPORT_REASONS, STEERINGS, valuesOf, type Feature,
@@ -13,11 +13,18 @@ import type { Rating, Valuation } from '@/domain/valuation';
  * Өөрчилсний дараа: npm run db:generate
  */
 
+/**
+ * Supabase хүснэгт бүрт интернэтээс унших, бичих хаяг (Data API) дагалдуулдаг. Мөрийн хамгаалалт (RLS) дүрэмгүй асаалттай бол
+ * тэр хаягаар юу ч харагдахгүй. Манай сервер хүснэгтийн эзэн тул түүнд үйлчлэхгүй. Шинэ хүснэгтийг ч үүгээр үүсгэнэ.
+ */
+const pgTable = ((...args: Parameters<typeof openTable>) => openTable(...args).enableRLS()) as typeof openTable;
+
 const id = () => bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity();
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const createdAt = () => at('created_at').notNull().defaultNow();
 const updatedAt = () => at('updated_at').notNull().defaultNow().$onUpdate(() => new Date());
 const money = (name: string) => bigint(name, { mode: 'number' });
+const bytea = customType<{ data: Buffer; driverData: Uint8Array }>({ dataType: () => 'bytea', fromDriver: (v) => Buffer.from(v) });
 const list = (name: string) => text(name).array().notNull().default(sql`'{}'::text[]`);
 
 // ---------------------------------------------------------------------------
@@ -269,6 +276,13 @@ export const uploads = pgTable('uploads', {
   index('uploads_listing_idx').on(t.listingId),
   index('uploads_hash_idx').on(t.hash),
 ]);
+
+/** Vercel дээр диск байхгүй тул файлын сан (Supabase, Cloudinary) холбоогүй, ажиллахгүй үед зургийг энд хадгална. Бусад газар хоосон. */
+export const photoFiles = pgTable('photo_files', {
+  key: text('key').notNull(),
+  width: integer('width').notNull(),
+  data: bytea('data').notNull(),
+}, (t) => [primaryKey({ columns: [t.key, t.width] })]);
 
 export const favorites = pgTable('favorites', {
   userId: text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' }),

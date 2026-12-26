@@ -3,7 +3,7 @@ import { Box, Empty, Heading } from '@/components/admin/parts';
 import { Tag } from '@/components/ui/signs';
 import { formatDateTime } from '@/domain/format';
 import { adminPage, redact } from '@/server/admin';
-import { connected } from '@/server/env';
+import { connected, onVercel } from '@/server/env';
 import { JOBS, jobStates, type JobState } from '@/server/jobs';
 import { getSetting } from '@/server/settings';
 import { chatMenu, saveBoost, saveListingRules, savePlans } from '../actions';
@@ -16,6 +16,7 @@ const LINKS = [
   { key: 'bank', label: 'Банкны шилжүүлэг', need: 'BANK_NAME, BANK_ACCOUNT, BANK_OWNER' },
   { key: 'messenger', label: 'Messenger бот', need: 'MESSENGER_PAGE_ACCESS_TOKEN, MESSENGER_APP_SECRET, MESSENGER_VERIFY_TOKEN' },
   { key: 'facebookAds', label: 'Facebook зар', need: 'FB_ADS_ACCESS_TOKEN, FB_AD_ACCOUNT_ID, FB_PAGE_ID' },
+  { key: 'supabase', label: 'Supabase зураг', need: 'SUPABASE_URL, SUPABASE_SECRET_KEY' },
   { key: 'cloudinary', label: 'Cloudinary зураг', need: 'CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET' },
 ] as const;
 
@@ -62,7 +63,9 @@ export default async function SettingsPage() {
         </section>
         <section aria-labelledby="links">
           <h2 id="links" className="mb-1">Холболт</h2>
-          <p className="mb-3 text-muted">Түлхүүрийг серверийн .env.local файлд бичиж, серверээ дахин асаана.</p>
+          <p className="mb-3 text-muted">{onVercel
+            ? 'Түлхүүрээ Vercel дээр «Settings», «Environment Variables» хэсэгт нэмээд, «Deployments» хэсгийн хамгийн дээд мөрийн гурван цэгээс «Redeploy» дарна.'
+            : 'Түлхүүрийг серверийн .env.local файлд бичиж, серверээ дахин асаана.'}</p>
           <Box>
             <ul className="divide-y divide-line">
               {LINKS.map((l) => {
@@ -85,7 +88,7 @@ export default async function SettingsPage() {
         </section>
         <section aria-labelledby="jobs">
           <h2 id="jobs" className="mb-3">Давтан ажил</h2>
-          {!states.length && <Empty>Ажил хараахан ажиллаагүй. Сервер ассанаас хойш хагас минут хүлээнэ үү.</Empty>}
+          {!states.length && <Empty>Ажил хараахан ажиллаагүй. Хагас минутын дараа дахин нээгээрэй.</Empty>}
           <Box>
             <ul className="divide-y divide-line">
               {JOBS.map((job) => {

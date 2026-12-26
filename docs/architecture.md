@@ -1,6 +1,6 @@
 # Архитектур
 
-Шинэчилсэн: 2026-12-25. Судалгаа нь `docs/research/01–04`. Энд зөвхөн шийдвэр, дүрэм бий.
+Шинэчилсэн: 2026-12-26. Судалгаа нь `docs/research/01–04`. Энд зөвхөн шийдвэр, дүрэм бий.
 
 ## 1. Ерөнхий бүтэц
 | Хавтас | Юу байх | Дүрэм |
@@ -15,9 +15,20 @@
 
 Next.js 16 App Router, React 19, Tailwind 4, Drizzle, Better Auth, zod 4. Санг уншдаг хуудас, хаяг `export const dynamic = 'force-dynamic'`.
 
-**Сан:** локал дээр PGlite (`.data/db`), `DATABASE_URL` байвал Postgres, тестэд `useMemoryDb()`. PGlite-ийг нэг л процесс нээнэ: сервер ажиллаж байхад скриптээр нээж болохгүй.
+**Сан:** локал дээр PGlite (`.data/db`), `DATABASE_URL` эсвэл `POSTGRES_URL` байвал Postgres, тестэд `useMemoryDb()`. PGlite-ийг нэг л процесс нээнэ: сервер ажиллаж байхад скриптээр нээж болохгүй. Хоёр драйверын ялгааг (тоо, холболт, алдаа) `src/db/index.ts` тэгшилнэ.
 
-**Асахад:** `src/instrumentation.ts` → `boot()` → `migrate()` → `seed()` (Victory Car) → `startScheduler()`. Давтан ажлууд `src/server/jobs.ts`-ийн `JOBS`. Serverless дээр `/api/cron` (`Authorization: Bearer CRON_SECRET`) `runJobs()`-ийг дуудна.
+**Supabase** (эзний шийдвэр, 2026-12-26). Нийтийн сайтын өгөгдөл, зураг тэнд байна:
+- «Transaction pooler»-оор холбогдоно. Тэр нь хариугаа хүлээлгүй дараагийн асуулгаа илгээдэг драйвертай тохирохгүй. Тиймээс `postgres` (postgres.js) биш `pg` хэрэглэж, түүний `pipeline`-ыг асаахгүй. Нэртэй prepared statement, `LISTEN`, session-д тогтдог `SET` ч тэнд ажиллахгүй.
+- Supabase хүснэгт бүрийг интернэтэд Data API-аар гаргадаг. Хүснэгтийг `schema.ts`-ийн өөрийн `pgTable`-аар л үүсгэнэ: мөрийн хамгаалалтыг (RLS) өөрөө асааж, гаднын хандалтыг хаана. Манай сервер хүснэгтийн эзэн тул саадгүй ажиллана.
+- Зураг Storage-ийн хаалттай `zurag` савд (`src/server/storage.ts`). Зөвхөн манай `/media/…` хаягаар гарна.
+
+**Асахад:** `src/instrumentation.ts` → `boot()` → `migrate()` → нэвтрэлтийн нууц → `seed()` (Victory Car) → `startScheduler()`. Болоогүй бол дараагийн хүсэлтийн эхэнд `ready()` дахин оролдоно. Давтан ажлууд `src/server/jobs.ts`-ийн `JOBS`.
+
+**Vercel дээр** диск рүү бичиж болдоггүй, процесс хүсэлт бүрийн дараа царцдаг, хэдэн сервер зэрэг асдаг. Тиймээс (`onVercel`, `src/server/env.ts`):
+- Сан холбоогүй (`NO_DATABASE`), хаяг, нууц үг буруу эсвэл сан зогссон (`WRONG_DATABASE`) бол `src/app/global-error.tsx` эзэнд юу хийхийг хэлнэ.
+- Migration нэг transaction дотор, түгжээтэй. Нэвтрэлтийн нууц `settings` хүснэгтэд. Файлын сан холбоогүй, ажиллахгүй үед зураг `photo_files` хүснэгтэд орно.
+- Давтан ажлыг `vercel.json`-ы `schedules` 15 минут тутам `/api/cron`-оор, мөн `ready()` хүн орох үед хариу явсны дараа минутад нэг удаа гүйцээнэ. Нэг ажлыг хоёр сервер зэрэг хийхгүй.
+- `route()`, `/api/v1`-ийн `open()`, нэвтрэлт шалгадаг бүх зүйл (дээд цэстэй бүх хуудас) `ready()`-г өөрөө дуудна. Эдгээрийг ашиглахгүй шинэ хаяг (webhook) эхэнд нь `await ready()` бичнэ.
 
 ## 2. Код бичих дүрэм
 - Хаяг: `export const POST = route(async (req) => …)` (`src/server/http.ts`): алдааг нэг хэлбэрт оруулж, өөр сайтаас ирсэн хүсэлтийг хаана. Биеийг `readJson(req, schema)`-аар уншина. Гаднын систем дууддаг хаяг (webhook, `/api/v1`) `route` ашиглахгүй, өөрийн гарын үсэг, түлхүүрийг шалгана.
@@ -52,7 +63,7 @@ Next.js 16 App Router, React 19, Tailwind 4, Drizzle, Better Auth, zod 4. Сан
 | Facebook boost | `dry_run`: явуулах байсан хүсэлтийг бүртгэнэ | `FB_BOOST_MODE=live` үед л мөнгө зарцуулна |
 | Messenger | `/messenger` симулятор, ижил код | Жинхэнэ webhook |
 | QPay | Банкны шилжүүлэг эсвэл локал туршилтын төлбөр | QPay v2 |
-| Зураг | `.data/uploads` → `/media/…` | Cloudinary |
+| Зураг | `.data/uploads` (Vercel дээр санд) → `/media/…` | Supabase Storage → `/media/…`, эсвэл Cloudinary |
 
 ## 7. VIP ба Facebook
 VIP = сайт дээр тусгай байр + тухайн машины хуудас руу чиглүүлсэн Facebook зар (postыг boost хийхгүй, тусдаа link ad: `docs/research/03-facebook-api.md`).

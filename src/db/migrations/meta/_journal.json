@@ -22,6 +22,20 @@
       "when": 1798073309688,
       "tag": "0002_barter_plate_region",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798280129016,
+      "tag": "0003_photo_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798283475470,
+      "tag": "0004_row_security",
+      "breakpoints": true
     }
   ]
 }

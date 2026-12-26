@@ -6,6 +6,7 @@ import { fieldErrors } from '@/domain/listing-input';
 import type { Result } from '@/lib/result';
 import { AppError } from './errors';
 import { logError } from './log';
+import { ready } from './ready';
 
 /** Алдааг хэрэглэгчид ойлгомжтой нэг хэлбэрт оруулна. Дотоод алдааны утгыг гадагш гаргахгүй. */
 export function explain(e: unknown): { status: number; message: string; fields: Record<string, string> } {
@@ -34,6 +35,7 @@ export function route<C = unknown>(run: (req: Request, ctx: C) => Promise<unknow
   return async (req: Request, ctx: C): Promise<Response> => {
     try {
       if (req.method !== 'GET' && !sameOrigin(req)) throw new AppError('Хүсэлтийн эх сурвалж буруу байна.', 403);
+      await ready();
       const out = await run(req, ctx);
       return out instanceof Response ? out : Response.json(out ?? { ok: true });
     } catch (e) {

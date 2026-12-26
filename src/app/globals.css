@@ -4,7 +4,7 @@
    Victory Car-ын шар зөвхөн жижиг газарт: гол товч, лого, жижиг машинууд, сонгосон цэсний зураас. Том дэвсгэр болгохгүй.
    Сонгосон зүйл хар. Хар дээр шар бичиг зөвхөн VIP. */
 @theme {
-  --font-sans: var(--font-text), system-ui, sans-serif;
+  --font-sans: var(--font-text, system-ui), system-ui, sans-serif;
 
   --color-brand: #f5a11c;       /* гол товч, жижиг тэмдэг. Дээр нь зөвхөн ink бичиг: цагаан, muted уншигдахгүй */
   --color-brand-dark: #e0820e;  /* гол товч дээр очиход */

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { absoluteUrl, site } from '@/config/site';
+import { onVercel } from '../env';
 import { ERROR_CODES } from './handler';
 import {
   carsOut, createBody, errorOut, INPUT_HELP, LIST_PARAMS, listOut, MULTI, ownListingOut, patchBody, PER_PAGE, photoBody, photoOut, priceOut,
@@ -15,6 +16,9 @@ export type Operation = {
   operationId: string; summary: string; description?: string; 'x-access': Access; security: Json[]; parameters?: Param[];
   requestBody?: { required: boolean; content: Record<string, { schema: Json }> }; responses: Record<string, Json>;
 };
+
+/** Vercel 4.5 МБ-аас том хүсэлтийг сайтад хүргэлгүй буцаадаг. */
+const UPLOAD_MB = onVercel ? 4 : 20;
 
 const describe = (h: Help) => h.help + (h.options ? `. ${h.options.map((o) => `${o.value}: ${o.label}`).join(', ')}` : '');
 
@@ -65,7 +69,7 @@ const SPECS: Spec[] = [
   { method: 'post', path: '/listings/{id}/sold', id: 'markSold', summary: 'Зарагдсан гэж тэмдэглэх', access: 'write', params: [idParam], out: 'OwnListing', about: 'Зөвхөн нийтлэгдсэн зарыг. Шалгагдаж буй, буулгасан зарт 409 буцаана.' },
   { method: 'post', path: '/listings/{id}/archive', id: 'archiveListing', summary: 'Зар буулгах', access: 'write', params: [idParam], out: 'OwnListing' },
   { method: 'post', path: '/listings/{id}/renew', id: 'renewListing', summary: 'Хугацаа сунгах', access: 'write', params: [idParam], out: 'OwnListing', about: 'Буулгасан, дууссан, зарагдсан зарыг дахин нийтэлнэ. publish-тэй адил шалгалтаар орно.' },
-  { method: 'post', path: '/photos', id: 'uploadPhoto', summary: 'Зураг оруулах', access: 'write', body: 'PhotoUrl', file: true, out: 'Photo', status: 201, about: 'Файлаа file талбарт, эсвэл холбоосыг url талбарт өгнө. 20 МБ хүртэл.' },
+  { method: 'post', path: '/photos', id: 'uploadPhoto', summary: 'Зураг оруулах', access: 'write', body: 'PhotoUrl', file: true, out: 'Photo', status: 201, about: `Файлаа file талбарт, эсвэл холбоосыг url талбарт өгнө. Файл ${UPLOAD_MB} МБ, холбоосны зураг 20 МБ хүртэл.` },
   { method: 'get', path: '/cars', id: 'listCars', summary: 'Марк, загвар, цувралын жагсаалт', access: 'open', out: 'Cars' },
   { method: 'get', path: '/price', id: 'getPrice', summary: 'Зах зээлийн үнэ', access: 'open', params: priceParams(), out: 'Price' },
   { method: 'get', path: '/webhooks', id: 'listWebhooks', summary: 'Миний webhook-ууд', access: 'read', out: 'Webhook', many: true },

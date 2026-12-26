@@ -59,7 +59,7 @@ export async function deleteAccount(form: FormData): Promise<void> {
   if (form.get('sure') !== 'on') redirect('/minii?tab=tohirgoo');
   await forgetOwner(u);
   await audit(null, 'user.delete', 'user', {});
-  await auth.api.signOut({ headers: await headers() });
+  await (await auth()).api.signOut({ headers: await headers() });
   await db.delete(user).where(eq(user.id, u.id));
   redirect('/');
 }

@@ -37,15 +37,19 @@ export type ImportAdapter = (source: ImportSource) => Promise<{ items: ImportIte
 const ADAPTERS: Record<ImportKind, ImportAdapter> = { victorycar: readVictoryCar, feed: readFeed };
 
 export async function runDueImports(): Promise<{ runs: number }> {
-  const due = await db
-    .select()
-    .from(importSources)
-    .where(and(
-      eq(importSources.enabled, true),
-      or(isNull(importSources.lastRunAt), lt(importSources.lastRunAt, sql`now() - make_interval(mins => ${importSources.everyMinutes})`)),
-    ));
-  for (const source of due) await runImport(source);
-  return { runs: due.length };
+  const due = and(
+    eq(importSources.enabled, true),
+    or(isNull(importSources.lastRunAt), lt(importSources.lastRunAt, sql`now() - make_interval(mins => ${importSources.everyMinutes})`)),
+  );
+  let runs = 0;
+  for (const { id } of await db.select({ id: importSources.id }).from(importSources).where(due)) {
+    // Хэдэн сервер зэрэг ажиллаж байвал эхэлж тэмдэглэсэн нь л татна.
+    const [source] = await db.update(importSources).set({ lastRunAt: new Date() }).where(and(eq(importSources.id, id), due)).returning();
+    if (!source) continue;
+    await runImport(source);
+    runs++;
+  }
+  return { runs };
 }
 
 export async function runImport(source: ImportSource): Promise<ImportRun> {

@@ -43,7 +43,8 @@ export function PhotoPicker({ value, onChange, error }: { value: Shot[]; onChang
           body.append('photo', await shrink(list[i]), 'photo.jpg');
           const r = await fetch('/api/photos', { method: 'POST', body });
           const d = await r.json().catch(() => null);
-          if (!r.ok || !d) throw new Error(d?.message ?? 'Зураг орсонгүй. Дахин оролдоно уу.');
+          // Vercel 4.5 МБ-аас том хүсэлтийг сайтад хүргэлгүй, тайлбаргүй буцаадаг.
+          if (!r.ok || !d) throw new Error(d?.message ?? (r.status === 413 ? 'Зураг хэт том байна. Өөр зураг сонгоно уу.' : 'Зураг орсонгүй. Дахин оролдоно уу.'));
           done[i] = d;
         } catch (e) {
           toast(why(e), { bad: true });

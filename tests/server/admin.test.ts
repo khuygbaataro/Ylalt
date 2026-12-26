@@ -6,7 +6,7 @@ import { car, makePhotos, makeUser } from './helpers';
 const who = { id: null as string | null };
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
-vi.mock('@/server/auth', () => ({ auth: { api: { getSession: async () => (who.id ? { user: { id: who.id } } : null) } } }));
+vi.mock('@/server/auth', () => ({ auth: async () => ({ api: { getSession: async () => (who.id ? { user: { id: who.id } } : null) } }) }));
 
 const { closeDb, db, useMemoryDb } = await import('@/db');
 const { apiKeys, auditLog, boosts, importRuns, importSources, listings, orders, reports, session, user } = await import('@/db/schema');

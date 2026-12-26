@@ -5,19 +5,24 @@ import path from 'node:path';
 import { and, desc, eq, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import { db } from '@/db';
-import { dealers, listings, messengerThreads, uploads, type Photo } from '@/db/schema';
+import { dealers, listings, messengerThreads, photoFiles, uploads, type Photo } from '@/db/schema';
 import { PHOTO_WIDTHS } from '@/lib/listing';
-import { connected, dataDir } from './env';
+import { connected, dataDir, onVercel } from './env';
 import { AppError } from './errors';
+import { logError } from './log';
+import { deleteFiles, getFile, putFiles } from './storage';
 
 /**
  * Зураг хадгалах. Утасны зургийг босгож, байршил (GPS) зэрэг нууц мэдээллийг нь арилгаж,
- * 3 хэмжээгээр webp болгоно. Cloudinary тохируулсан бол тийш, үгүй бол .data/uploads руу.
+ * 3 хэмжээгээр webp болгоно. Cloudinary, эсвэл Supabase-ийн файлын сан холбосон бол тийш, үгүй бол
+ * .data/uploads руу (Vercel дээр өгөгдлийн санд).
  */
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const uploadsDir = path.join(dataDir, 'uploads');
 const KEY = /^\d{4}\/\d{2}\/[a-z0-9]{20}$/;
+const nameOf = (key: string, width: number) => `${key}-${width}.webp`;
+const fileOf = (key: string, width: number) => path.join(uploadsDir, nameOf(key, width));
 
 export async function savePhoto(file: Buffer, owner: { userId: string | null }): Promise<Photo & { src: string }> {
   if (!file.length || file.length > MAX_UPLOAD_BYTES) throw new AppError('Зураг 20 МБ-аас бага байна.', 413);
@@ -37,20 +42,32 @@ export async function savePhoto(file: Buffer, owner: { userId: string | null }):
   }
   if (size.width < 200 || size.height < 200) throw new AppError('Зураг хэт жижиг байна.', 415);
 
-  const src = connected.cloudinary() ? await toCloudinary(image) : await toDisk(image);
+  const src = connected.cloudinary() ? await toCloudinary(image) : await keep(image);
   await db.insert(uploads).values({
     key: src, userId: owner.userId, width: size.width, height: size.height, bytes: image.length, hash: await dHash(image),
   });
   return { src, w: size.width, h: size.height };
 }
 
-async function toDisk(image: Buffer): Promise<string> {
+async function keep(image: Buffer): Promise<string> {
   const key = `${new Date().toISOString().slice(0, 7).replace('-', '/')}/${randomBytes(10).toString('hex')}`;
-  await mkdir(path.dirname(path.join(uploadsDir, key)), { recursive: true });
-  await Promise.all(PHOTO_WIDTHS.map(async (w) => {
-    const file = await sharp(image).resize({ width: w, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
-    await writeFile(path.join(uploadsDir, `${key}-${w}.webp`), file);
-  }));
+  const files = await Promise.all(PHOTO_WIDTHS.map(async (width) => (
+    { key, width, data: await sharp(image).resize({ width, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer() })));
+  if (connected.supabase()) {
+    try {
+      await putFiles(files.map((f) => ({ name: nameOf(key, f.width), data: f.data })));
+      return key;
+    } catch (e) {
+      // Файлын сан дүүрсэн, түр ажиллахгүй үед ч зураг нэмэх зогсохгүй.
+      logError('storage', e);
+    }
+  }
+  if (onVercel) {
+    await db.insert(photoFiles).values(files);
+  } else {
+    await mkdir(path.dirname(path.join(uploadsDir, key)), { recursive: true });
+    await Promise.all(files.map((f) => writeFile(fileOf(key, f.width), f.data)));
+  }
   return key;
 }
 
@@ -77,7 +94,9 @@ const toCloudinary = async (image: Buffer): Promise<string> =>
 async function removeFiles(key: string): Promise<boolean> {
   try {
     if (KEY.test(key)) {
-      await Promise.all(PHOTO_WIDTHS.map((w) => rm(path.join(uploadsDir, `${key}-${w}.webp`), { force: true })));
+      if (connected.supabase()) await deleteFiles(PHOTO_WIDTHS.map((w) => nameOf(key, w)));
+      if (onVercel) await db.delete(photoFiles).where(eq(photoFiles.key, key));
+      else await Promise.all(PHOTO_WIDTHS.map((w) => rm(fileOf(key, w), { force: true })));
       return true;
     }
     const [, cloud, id] = /^https:\/\/res\.cloudinary\.com\/([^/]+)\/image\/upload\/(?:v\d+\/)?(ylalt\/[\w-]+)\.\w+$/.exec(key) ?? [];
@@ -100,15 +119,16 @@ export async function dHash(image: Buffer): Promise<string> {
   return bits.toString(16).padStart(16, '0');
 }
 
-/** /media/2026/12/ab12…-960.webp */
+/** /media/2026/12/ab12…-960.webp. Файлын сан холбохоос өмнөх, түүнийг ажиллахгүй байхад орсон зураг өөрт нь бий. */
 export async function readLocalPhoto(name: string): Promise<Buffer | null> {
-  const m = /^(.+)-(\d+)\.webp$/.exec(name);
-  if (!m || !KEY.test(m[1]) || !(PHOTO_WIDTHS as readonly number[]).includes(Number(m[2]))) return null;
-  return readFile(path.join(uploadsDir, name)).catch(() => null);
+  const [, key = '', size] = /^(.+)-(\d+)\.webp$/.exec(name) ?? [];
+  const width = Number(size);
+  if (!KEY.test(key) || !(PHOTO_WIDTHS as readonly number[]).includes(width)) return null;
+  const own = onVercel
+    ? (await db.select({ data: photoFiles.data }).from(photoFiles).where(and(eq(photoFiles.key, key), eq(photoFiles.width, width))))[0]?.data
+    : await readFile(fileOf(key, width)).catch(() => null);
+  return own ?? (connected.supabase() ? getFile(name) : null);
 }
-
-/** Зурагт машин байгаа эсэхийг AI шалгахад, Facebook руу илгээхэд эх файл хэрэгтэй. */
-export const localPhotoFile = (key: string, width = 1600): Promise<Buffer | null> => readLocalPhoto(`${key}-${width}.webp`);
 
 /** Зар, чатын ноорог, дилерийн хуудас аль нь ч ашиглаагүй. Нэг зургийг хоёр зар (дилерийн хамт олон, feed) хуваалцаж болдог. */
 const unused = and(

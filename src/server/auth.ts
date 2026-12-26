@@ -9,11 +9,12 @@ import { db } from '@/db';
 import { account, rateLimit, session, user, verification } from '@/db/schema';
 import { MARK_HEADER } from './client';
 import { appSecret, connected, isLocal, localLoginAllowed } from './env';
+import { ready } from './ready';
 
 const adminEmails = () =>
   (process.env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
 
-export const auth = betterAuth({
+const make = () => betterAuth({
   appName: site.name,
   baseURL: site.url,
   secret: appSecret(),
@@ -77,3 +78,10 @@ export const auth = betterAuth({
   },
   plugins: [nextCookies()],
 });
+let made: ReturnType<typeof make> | undefined;
+
+/** Анх хэрэглэхэд л үүсгэнэ: нууц түлхүүр сервер ассаны дараа л бэлэн болдог. */
+export async function auth(): Promise<ReturnType<typeof make>> {
+  await ready();
+  return (made ??= make());
+}

@@ -6,6 +6,7 @@ import { AppError, tooMany } from '../errors';
 import { explain, readJson } from '../http';
 import { hit } from '../limits';
 import type { Actor } from '../listings/service';
+import { ready } from '../ready';
 import { ownerOf } from './keys';
 
 /** Гаднын систем дууддаг хаягийн хүрээ: түлхүүр, хязгаар, алдааны нэг хэлбэр. Күүки уншихгүй. */
@@ -73,6 +74,7 @@ function wrap<P>(scope: ApiScope | null, run: (c: Owned<P>) => Promise<unknown>,
     const headers: Record<string, string> = req.method === 'GET' || !scope ? { ...CORS } : {};
     let res: Response;
     try {
+      await ready();
       const { actor, name, phone } = await enter(req, scope, headers, anon);
       const out = await run({ req, query: new URL(req.url).searchParams, params: await ctx.params, actor: actor as Actor, owner: { name, phone } });
       res = out instanceof Response ? out : Response.json(out);

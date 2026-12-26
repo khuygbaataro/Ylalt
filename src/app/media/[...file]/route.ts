@@ -3,7 +3,7 @@ import { readLocalPhoto } from '@/server/photos';
 
 export const dynamic = 'force-dynamic';
 
-/** Локал хадгалсан зураг: /media/2026/12/ab12…-960.webp. Facebook WebP уншдаггүй тул .jpg-ээр ч өгнө. */
+/** Өөрсдөө хадгалсан зураг: /media/2026/12/ab12…-960.webp. Facebook WebP уншдаггүй тул .jpg-ээр ч өгнө. */
 export async function GET(_req: Request, { params }: { params: Promise<{ file: string[] }> }) {
   const name = (await params).file.join('/');
   const jpg = name.endsWith('.jpg');
@@ -13,8 +13,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ file: s
   return new Response(new Uint8Array(body), {
     headers: {
       'content-type': jpg ? 'image/jpeg' : 'image/webp',
-      // Файлын нэр нь агуулгаас нь гардаг тул хэзээ ч өөрчлөгдөхгүй.
-      'cache-control': 'public, max-age=31536000, immutable',
+      // Нэг нэртэй файл хэзээ ч өөрчлөгдөхгүй. s-maxage байвал Vercel өөрөө хадгалж, сан руу дахин хандахгүй.
+      // Устгасан зураг тэнд удаан үлдэхгүйн тулд нэг хоног.
+      'cache-control': 'public, max-age=31536000, s-maxage=86400, immutable',
     },
   });
 }

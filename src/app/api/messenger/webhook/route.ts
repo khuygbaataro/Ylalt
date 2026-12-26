@@ -4,6 +4,7 @@ import { readBytes } from '@/server/http';
 import { logError } from '@/server/log';
 import { handleEvent } from '@/server/messenger/bot';
 import { eventsOf, sendToFacebook, validSignature } from '@/server/messenger/facebook';
+import { ready } from '@/server/ready';
 
 export const maxDuration = 60;
 
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
   const events = eventsOf(body);
   // Facebook 5 секундын дотор 200 хүлээдэг: ажлаа хариу өгсний дараа хийнэ.
   after(async () => {
+    await ready();
     for (const e of events) await handleEvent(e, (m) => sendToFacebook(e.psid, m)).catch((err) => logError('messenger', err));
   });
   return new Response('EVENT_RECEIVED');

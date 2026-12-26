@@ -31,7 +31,7 @@ export default defineConfig({
     command: `node -e "require('fs').rmSync('${DATA}',{recursive:true,force:true})" && npm run build && npm start -- -p 3100`,
     url, timeout: 180_000, reuseExistingServer: false,
     env: {
-      ...Object.fromEntries(examples), ANTHROPIC_AUTH_TOKEN: '', VERCEL: '',
+      ...Object.fromEntries(examples), ANTHROPIC_AUTH_TOKEN: '', VERCEL: '', POSTGRES_URL: '',
       NEXT_PUBLIC_SITE_URL: url, DATA_DIR: DATA, LOCAL_LOGIN: '1', BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     },
   },

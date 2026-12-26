@@ -13,7 +13,7 @@ export async function googleLogin(form: FormData): Promise<void> {
   if (!connected.google()) throw forbidden();
   const next = safeNext(form.get('next'));
   const here = `/nevtreh?next=${encodeURIComponent(next)}`;
-  const { url } = await auth.api.signInSocial({ body: { provider: 'google', callbackURL: next, errorCallbackURL: here }, headers: await headers() });
+  const { url } = await (await auth()).api.signInSocial({ body: { provider: 'google', callbackURL: next, errorCallbackURL: here }, headers: await headers() });
   redirect(url ?? `${here}&error=1`);
 }
 
@@ -24,15 +24,15 @@ export async function testLogin(form: FormData): Promise<void> {
   const email = `${role}@ylalt.test`;
   const password = sign('test-login', role);
   const [known] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
-  if (known) await auth.api.signInEmail({ body: { email, password }, headers: await headers() });
+  if (known) await (await auth()).api.signInEmail({ body: { email, password }, headers: await headers() });
   else {
-    await auth.api.signUpEmail({ body: { email, password, name: role === 'admin' ? 'Туршилтын админ' : 'Туршилтын хэрэглэгч' }, headers: await headers() });
+    await (await auth()).api.signUpEmail({ body: { email, password, name: role === 'admin' ? 'Туршилтын админ' : 'Туршилтын хэрэглэгч' }, headers: await headers() });
     if (role === 'admin') await db.update(user).set({ role }).where(eq(user.email, email));
   }
   redirect(safeNext(form.get('next')));
 }
 
 export async function logout(): Promise<void> {
-  await auth.api.signOut({ headers: await headers() });
+  await (await auth()).api.signOut({ headers: await headers() });
   redirect('/');
 }

@@ -6,7 +6,9 @@ import { site } from '@/config/site';
 
 /** Орчны тохиргоо. Түлхүүр байхгүй хэсэг нь унахгүй: туршилтын горимоор ажиллана. */
 
-export const isLocal = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(site.url);
+/** Vercel-ийн диск рүү бичиж болдоггүй, процесс нь байнга ажилладаггүй: зураг, нууц, давтан ажил тэнд өөр замтай. */
+export const onVercel = !!process.env.VERCEL;
+export const isLocal = !onVercel && /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(site.url);
 export const dataDir = path.join(/* turbopackIgnore: true */ process.cwd(), process.env.DATA_DIR ?? '.data');
 
 const has = (...names: string[]) => names.every((n) => !!process.env[n]?.trim());
@@ -14,11 +16,13 @@ const has = (...names: string[]) => names.every((n) => !!process.env[n]?.trim())
 /** Аль холболт жинхэнээсээ ажиллах вэ. */
 export const connected = {
   google: () => has('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'),
-  claude: () => has('ANTHROPIC_API_KEY') || has('ANTHROPIC_AUTH_TOKEN') || process.env.CLAUDE_LOGIN === '1',
+  claude: () => has('ANTHROPIC_API_KEY') || has('ANTHROPIC_AUTH_TOKEN') || (!onVercel && process.env.CLAUDE_LOGIN === '1'),
   qpay: () => has('QPAY_CLIENT_ID', 'QPAY_CLIENT_SECRET', 'QPAY_INVOICE_CODE'),
   bank: () => has('BANK_NAME', 'BANK_ACCOUNT', 'BANK_OWNER'),
   messenger: () => has('MESSENGER_PAGE_ACCESS_TOKEN', 'MESSENGER_APP_SECRET', 'MESSENGER_VERIFY_TOKEN'),
   facebookAds: () => has('FB_ADS_ACCESS_TOKEN', 'FB_AD_ACCOUNT_ID', 'FB_PAGE_ID'),
+  /** Зургийн файлын сан. Өгөгдлийн сан нь тусдаа: src/db/index.ts. */
+  supabase: () => has('SUPABASE_URL', 'SUPABASE_SECRET_KEY'),
   cloudinary: () => has('CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'),
 };
 
@@ -27,20 +31,19 @@ export const localTrial = () => isLocal && (process.env.NODE_ENV !== 'production
 /** Туршилтын хэрэглэгчээр нэвтрэх. Google холбогдмогц хаагдана. */
 export const localLoginAllowed = () => localTrial() && !connected.google();
 
-let secret: string | undefined;
+const store = globalThis as unknown as { __secret?: string };
 
-/** Нэвтрэлт, гарын үсэгтэй холбоосын нууц. Локал дээр өөрөө үүсгэж хадгална. */
+/** Нэвтрэлт, гарын үсэгтэй холбоосын нууц. Тохируулаагүй бол өөрөө үүсгэнэ: локал дээр файлд, сервер дээр санд (boot.ts). */
 export function appSecret(): string {
-  if (secret) return secret;
-  const fromEnv = process.env.BETTER_AUTH_SECRET?.trim();
-  if (fromEnv) return (secret = fromEnv);
-  if (!isLocal) throw new Error('BETTER_AUTH_SECRET тохируулаагүй байна (32-оос дээш тэмдэгт).');
+  const known = process.env.BETTER_AUTH_SECRET?.trim() || store.__secret;
+  if (known) return known;
+  if (!isLocal) throw new Error('Нууц түлхүүр алга: BETTER_AUTH_SECRET тавиагүй, сангаас ч уншиж амжаагүй байна.');
   const file = path.join(dataDir, 'secret');
   if (!existsSync(file)) {
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 });
   }
-  return (secret = readFileSync(file, 'utf8').trim());
+  return (store.__secret = readFileSync(file, 'utf8').trim());
 }
 
 /** Нэг зорилгод зориулсан гарын үсэг: өөр газар дахин ашиглаж болохгүй. */

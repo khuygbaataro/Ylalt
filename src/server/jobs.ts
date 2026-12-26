@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { aiThreads, messengerMessages, messengerThreads, rateLimit, session, settings, verification, webhookDeliveries } from '@/db/schema';
 import { sendAlerts } from './alerts';
 import { syncBoosts } from './boost';
+import { onVercel } from './env';
 import { runDueImports } from './import';
 import { cleanLimits } from './limits';
 import { refreshMarket } from './listings/market';
@@ -14,8 +15,8 @@ import { cleanUploads } from './photos';
 import { deliverWebhooks } from './webhooks';
 
 /**
- * Давтан ажлууд. Локал болон өөрийн сервер дээр 30 секунд тутам шалгана,
- * serverless дээр /api/cron дуудна. Нэг ажлыг хоёр процесс зэрэг авахгүй.
+ * Давтан ажлууд. Локал болон өөрийн сервер дээр 30 секунд тутам шалгана. Vercel дээр зочны хүсэлтийн
+ * дараа (ready.ts) болон 15 минут тутам (vercel.json, /api/cron). Нэг ажлыг хоёр процесс зэрэг авахгүй.
  */
 export const JOBS = [
   { name: 'import', label: 'Өөр сайтын машин татах', every: 1, run: runDueImports },
@@ -84,26 +85,27 @@ async function cleanup(): Promise<{ uploads: number }> {
   return { uploads: await cleanUploads() };
 }
 
-const store = globalThis as unknown as { __jobs?: { timer: NodeJS.Timeout; busy: boolean } };
+const store = globalThis as unknown as { __jobs?: { busy: boolean; timer?: NodeJS.Timeout } };
+const state = (store.__jobs ??= { busy: false });
+
+/** Цаг нь болсон ажлуудыг хийнэ. Өмнөх нь дуусаагүй бол алгасна. */
+export async function runDue(): Promise<void> {
+  if (state.busy || process.env.JOBS === 'off') return;
+  state.busy = true;
+  try {
+    await runJobs();
+  } catch (e) {
+    logError('ажил', e);
+  } finally {
+    state.busy = false;
+  }
+}
 
 export function startScheduler(): void {
-  if (store.__jobs || process.env.JOBS === 'off') return;
-  const state = { busy: false } as { timer: NodeJS.Timeout; busy: boolean };
-  const tick = async () => {
-    if (state.busy) return;
-    state.busy = true;
-    try {
-      await runJobs();
-    } catch (e) {
-      logError('ажил', e);
-    } finally {
-      state.busy = false;
-    }
-  };
-  state.timer = setInterval(tick, 30_000);
+  if (state.timer || onVercel) return;
+  state.timer = setInterval(runDue, 30_000);
   state.timer.unref();
-  store.__jobs = state;
-  void tick();
+  void runDue();
 }
 
 export const jobStates = () => db.select().from(settings).where(sql`${settings.key} like 'job:%'`);

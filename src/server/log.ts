@@ -7,8 +7,8 @@ import { DrizzleQueryError } from 'drizzle-orm';
  */
 export function errorText(e: unknown): string {
   if (e instanceof DrizzleQueryError) {
-    const why = e.cause as { code?: string; constraint?: string; constraint_name?: string; column?: string } | undefined;
-    const facts = [why?.code, why?.constraint ?? why?.constraint_name, why?.column].filter(Boolean).join(' ');
+    const why = e.cause as { code?: string; constraint?: string; column?: string } | undefined;
+    const facts = [why?.code, why?.constraint, why?.column].filter(Boolean).join(' ');
     return `Сангийн алдаа${facts ? ` (${facts})` : ''}: ${e.query.slice(0, 200)}`;
   }
   return (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, 500);
