@@ -6,6 +6,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { drizzle as drizzlePostgres } from 'drizzle-orm/node-postgres';
 import { drizzle as drizzlePglite, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
+import { after } from 'next/server';
 import pg from 'pg';
 import * as schema from './schema';
 
@@ -70,10 +71,13 @@ pg.types.setTypeParser(pg.types.builtins.INT8, Number);
 function fromPostgres(url: string): Connection {
   // Supabase-ийн "transaction pooler" нэг холболтоор хэдэн асуулга зэрэг илгээвэл хариуг нь хольж болзошгүй.
   // pg өмнөхийнхөө хариуг авсны дараа л дараагийнхаа илгээдэг: түүний "pipeline" тохиргоог асааж болохгүй.
+  // Vercel дээр олон хүн зэрэг ороход хэдэн арван сервер асдаг: тус бүр нь цөөн холболт нээж, сул үед нь даруй хаана.
+  const [most, idle] = process.env.VERCEL ? [2, 5_000] : [5, 30_000];
   const pool = new pg.Pool({
-    ...parseAddress(url), max: Number(process.env.DATABASE_POOL ?? 5),
-    idleTimeoutMillis: 30_000, connectionTimeoutMillis: 15_000, query_timeout: 30_000, keepAlive: true,
+    ...parseAddress(url), max: Number(process.env.DATABASE_POOL ?? most),
+    idleTimeoutMillis: idle, connectionTimeoutMillis: 15_000, query_timeout: 30_000, keepAlive: true,
   });
+  waitForRoom(pool);
   // Холболт тасрахыг сонсох хүнгүй бол сервер бүхэлдээ унадаг. Яг тэр үед явж байсан асуулга алдаагаа өөрөө мэдээлнэ.
   pool.on('error', () => {});
   pool.on('connect', (client) => client.on('error', () => {}));
@@ -91,6 +95,53 @@ function fromPostgres(url: string): Connection {
     }
   };
   return { db, migrate: () => migratePostgres(db), close: () => pool.end() };
+}
+
+/**
+ * Supabase-ийн үнэгүй сан нэг дор 200 холболт л авдаг. Дүүрсэн үед хуудас алдаа өгөхгүй: бусад сервер холболтоо
+ * хаатал хүлээгээд дахин оролдоно.
+ */
+function waitForRoom(pool: pg.Pool): void {
+  const connect = pool.connect.bind(pool) as () => Promise<pg.PoolClient>;
+  const awake = process.env.VERCEL ? stayAwake(pool) : () => {};
+  const patient = async () => {
+    for (const end = Date.now() + 15_000; ;) {
+      try {
+        const client = await connect();
+        awake();
+        return client;
+      } catch (e) {
+        if (!/max.client/i.test((e as Error).message) || Date.now() > end) throw e;
+        await new Promise((ok) => setTimeout(ok, 100 + Math.random() * 400));
+      }
+    }
+  };
+  // pool.query() нь дотроо connect-ийг callback-тай дууддаг.
+  pool.connect = ((done?: (e?: Error, client?: pg.PoolClient, release?: () => void) => void) => {
+    const client = patient();
+    if (!done) return client;
+    client.then((c) => done(undefined, c, c.release), (e) => done(e, undefined, () => {}));
+  }) as typeof pool.connect;
+}
+
+/**
+ * Vercel хариугаа өгсөн серверийг царцаадаг, тэгэхэд нээлттэй холболт нь хаагдахгүй, сангийн зайг эзэлсээр үлддэг.
+ * Тиймээс сүүлийн асуулгаас хойш холболтууд хаагдтал серверийг сэрүүн байлгана. Хүний авах хариу үүнийг хүлээхгүй.
+ */
+function stayAwake(pool: pg.Pool): () => void {
+  let since = 0;
+  let end = () => {};
+  pool.on('remove', () => { if (!pool.totalCount) { since = 0; end(); } });
+  return () => {
+    if (Date.now() - since < 1_000) return;
+    let close = () => {};
+    const closed = new Promise<void>((ok) => { close = ok; });
+    try { after(closed); } catch { return; } // Сервер асах үед хүсэлт байхгүй.
+    setTimeout(close, 20_000).unref();
+    end(); // Өмнөх хүсэлт дангаараа хүлээх шаардлагагүй.
+    end = close;
+    since = Date.now();
+  };
 }
 
 /** Гүйлгээг тасарсан холболтоор эхлүүлэхгүй: дуудаж үзээд, хариугүй бол хаяад дараагийнхыг авна. */

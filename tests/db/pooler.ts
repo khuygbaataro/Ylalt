@@ -19,7 +19,10 @@ export async function pooler(lite: PGlite) {
     port: 0, startup: {} as Record<string, string>, overlaps: 0, most: 0, asked: '',
     /** Нэвтрэлтийг буцаах шалтгаан: [Postgres-ийн код, бичвэр]. */
     refuse: null as [string, string] | null,
+    /** Нэг дор авах холболт. Илүүг нь Supabase шиг буцаана. */
+    limit: Infinity, full: 0,
     drop: () => sockets.forEach((s) => s.destroy()),
+    open: () => sockets.size,
     close: () => new Promise((done) => { server.close(done); state.drop(); }),
   };
   // PGlite ганц холболттой: нэг нь гүйлгээгээ дуустал бусад нь хүлээнэ.
@@ -61,6 +64,11 @@ export async function pooler(lite: PGlite) {
           const words = one.subarray(8).toString().split('\0');
           state.startup = Object.fromEntries(words.flatMap((w, i) => (i % 2 || !w ? [] : [[w, words[i + 1]]])));
           if (state.refuse) { socket.end(message('E', text('SFATAL', 'VFATAL', `C${state.refuse[0]}`, `M${state.refuse[1]}`, ''))); return; }
+          if (sockets.size > state.limit) {
+            state.full++;
+            socket.end(message('E', text('SFATAL', 'VFATAL', 'CXX000', `M(EMAXCONN) max client connections reached, limit: ${state.limit}`, '')));
+            return;
+          }
           started = true;
           socket.write(Buffer.concat([message('R', Buffer.alloc(4)), message('S', text('client_encoding', 'UTF8')), message('Z', Buffer.from('I'))]));
           continue;

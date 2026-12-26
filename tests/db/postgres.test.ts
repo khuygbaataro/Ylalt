@@ -1,9 +1,14 @@
+import net from 'node:net';
 import { PGlite } from '@electric-sql/pglite';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeDb, db, migrate, parseAddress } from '@/db';
 import { user } from '@/db/schema';
 import { pooler } from './pooler';
+
+/** Vercel хариугаа өгсний дараа ч эдгээрийг дуустал серверийг унтраахгүй. */
+const awake = vi.hoisted(() => [] as Promise<void>[]);
+vi.mock('next/server', () => ({ after: (until: Promise<void>) => awake.push(until) }));
 
 /** Нийтэд гарсан сайтын зам: жинхэнэ драйвер, Supabase шиг сервер. Бусад тест санах ойн сантай ажилладаг. */
 let lite: PGlite;
@@ -93,6 +98,42 @@ describe('Supabase шиг сан', () => {
     expect(await db.transaction((tx) => Promise.all([tx.$count(user), tx.$count(user)]))).toEqual([1, 1]);
     expect(server.most).toBeLessThanOrEqual(5);
     expect(server.overlaps).toBe(0);
+  });
+
+  it('сан дүүрсэн үед алдаа өгөхгүй, зай гартал хүлээнэ', async () => {
+    await closeDb();
+    await vi.waitFor(() => expect(server.open()).toBe(0));
+    const guest = net.connect(server.port, '127.0.0.1');
+    await vi.waitFor(() => expect(server.open()).toBe(1));
+    server.limit = 1;
+    const answers = Promise.all([db.$count(user), db.transaction((tx) => tx.$count(user))]);
+    await vi.waitFor(() => expect(server.full).toBeGreaterThan(2));
+    server.limit = 2;
+    expect(await answers).toEqual([1, 1]);
+    guest.destroy();
+    server.limit = Infinity;
+  });
+
+  it('Vercel-ийн сервер хоёроос илүү холболт нээхгүй, сул холболтоо хаатал унтахгүй', async () => {
+    await closeDb();
+    await vi.waitFor(() => expect(server.open()).toBe(0));
+    vi.stubEnv('VERCEL', '1');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    Object.assign(server, { most: 0 });
+    awake.length = 0;
+    expect(await Promise.all(Array.from({ length: 20 }, () => db.$count(user)))).toEqual(Array(20).fill(1));
+    expect(server.most).toBe(2);
+    expect(awake).toHaveLength(1);
+    const asleep = vi.fn();
+    void awake[0].then(asleep);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect([server.open(), asleep.mock.calls.length]).toEqual([2, 0]);
+    await vi.advanceTimersByTimeAsync(1_500);
+    vi.useRealTimers();
+    await awake[0];
+    await vi.waitFor(() => expect(server.open()).toBe(0));
+    expect(await db.$count(user)).toBe(1);
+    vi.stubEnv('VERCEL', '');
   });
 
   it.each([['28P01', 'password authentication failed for user "postgres"'], ['XX000', '(ENOTFOUND) tenant/user postgres.abcdef not found'],
